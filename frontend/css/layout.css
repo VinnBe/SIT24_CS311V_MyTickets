@@ -258,3 +258,16 @@ polyline.lo-drawing { fill: rgba(43, 208, 127, .1); }
 /* Nut tu nhan dien khu */
 .lo-detect { width: 100%; margin: 2px 0 10px; }
 .lo-detect .icon { width: 16px; height: 16px; }
+/* ---------- Goi y gia nhanh trong khung nhap ---------- */
+.price-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 16px; }
+.price-chips__label { flex-basis: 100%; margin: 8px 0 0; color: var(--muted); font-size: .84rem; font-weight: 600; }
+.price-chips__read { flex-basis: 100%; margin: 4px 0 0; color: var(--accent); font-weight: 700; font-variant-numeric: tabular-nums; }
+.price-chips__read:empty { display: none; }
+.price-chip {
+  padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--surface); color: var(--ink);
+  font: inherit; font-size: .9rem; font-weight: 600; cursor: pointer;
+}
+.price-chip:hover { border-color: var(--accent); }
+.price-chip.is-on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.price-chip--used { border-style: dashed; }

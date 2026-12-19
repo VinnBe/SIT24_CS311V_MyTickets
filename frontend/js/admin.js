@@ -694,13 +694,20 @@ function openForm(opt) {
         f.options.map(([k, t]) => '<option value="' + esc(k) + '"' + (String(k) === val ? " selected" : "") + ">" + esc(t) + "</option>").join("") + "</select>";
     }
     return '<input id="g_' + f.id + '" type="' + (f.type || "text") + '" value="' + esc(val) + '"' +
-      (f.min != null ? ' min="' + f.min + '"' : "") + (f.max != null ? ' max="' + f.max + '"' : "") +
+      (f.min != null ? ' min="' + f.min + '"' : "") + (f.step ? ' step="' + f.step + '"' : "") + (f.max != null ? ' max="' + f.max + '"' : "") +
       (f.maxlength ? ' maxlength="' + f.maxlength + '"' : "") + ">";
   };
+  // Goi y nhanh cho o nhap: f.chips = [{ title, items: [[gia_tri, nhan], ...] }]
+  const chipsHtml = (f) => !f.chips ? "" :
+    '<div class="price-chips" data-chips="' + f.id + '">' +
+    f.chips.map((g) => '<p class="price-chips__label">' + esc(g.title) + "</p>" +
+      g.items.map(([val, text, cls]) => '<button type="button" class="price-chip' + (cls ? " " + cls : "") +
+        '" data-v="' + esc(val) + '">' + esc(text) + "</button>").join("")).join("") +
+    '<p class="price-chips__read" id="g_' + f.id + 'Read"></p></div>';
   let body = "", pair = [];
   opt.fields.forEach((f) => {
     const html = '<label class="field">' + f.label + input(f) + '<span class="field__err" id="g_' + f.id + 'Err"></span>' +
-      (f.hint ? '<small class="muted adm-hint">' + f.hint + "</small>" : "") + "</label>";
+      (f.hint ? '<small class="muted adm-hint">' + f.hint + "</small>" : "") + "</label>" + chipsHtml(f);
     if (f.half) { pair.push(html); if (pair.length === 2) { body += '<div class="adm-2col">' + pair.join("") + "</div>"; pair = []; } }
     else { if (pair.length) { body += '<div class="adm-2col">' + pair.join("") + "</div>"; pair = []; } body += html; }
   });
@@ -720,6 +727,23 @@ function openForm(opt) {
   d.hidden = false;
   document.body.classList.add("am-lock");
   const first = d.querySelector("input, select"); if (first) first.focus();
+
+  // Gan hanh vi cho cac nut goi y
+  opt.fields.filter((f) => f.chips).forEach((f) => {
+    const el = $("g_" + f.id), box = d.querySelector('[data-chips="' + f.id + '"]'), read = $("g_" + f.id + "Read");
+    const sync = () => {
+      const raw = el.value.trim(), n = raw === "" ? null : Number(raw);
+      box.querySelectorAll(".price-chip").forEach((c) => c.classList.toggle("is-on", n !== null && Number(c.dataset.v) === n));
+      read.textContent = n === null || isNaN(n) ? "" : n === 0 ? "Vé miễn phí" : "= " + money(n);
+    };
+    box.addEventListener("click", (e) => {
+      const b = e.target.closest(".price-chip"); if (!b) return;
+      el.value = b.dataset.v; el.setAttribute("aria-invalid", "false"); $("g_" + f.id + "Err").textContent = "";
+      el.focus(); sync();
+    });
+    el.addEventListener("input", sync);
+    sync();
+  });
 
   if (opt.onDelete) $("gDel").addEventListener("click", async () => { if (await opt.onDelete()) { closeForm(); route(); } });
 
@@ -977,6 +1001,7 @@ function bindEventPicker() {
 // =====================================================================
 //  6. Quan ly gia ve: dat gia tung khu cho 1 su kien (sinh ve cho moi ghe)
 // =====================================================================
+const PRICE_PRESETS = [0, 500000, 1000000, 1500000, 2000000, 3000000, 5000000];
 async function viewPricing(box) {
   const { evs, html } = await eventPicker();
   if (!evs.length) { box.innerHTML = '<section class="panel"><p class="empty">Chưa có sự kiện. <a href="#events">Tạo sự kiện</a> trước.</p></section>'; return; }
@@ -1021,6 +1046,9 @@ async function viewPricing(box) {
     if (!b) return;
     const z = zones.find((x) => String(x.zone_id) === b.dataset.price);
     const on = z.price != null;
+    // Cac muc gia cac khu khac trong cung su kien dang ban, de dat dong gia nhanh
+    const usedPrices = [...new Set(zones.filter((x) => x.price != null && x.zone_id !== z.zone_id).map((x) => Number(x.price)))]
+      .filter((p) => p > 0).sort((a, b) => a - b);
     openForm({
       title: (on ? "Sửa giá khu " : "Đặt giá khu ") + z.zone_name,
       submit: on ? "Lưu giá mới" : "Mở bán khu này",
@@ -1028,7 +1056,10 @@ async function viewPricing(box) {
       intro: on
         ? "Giá mới áp dụng cho " + z.available + " vé còn trống. Vé đã giữ hoặc đã bán giữ nguyên giá lúc mua."
         : "Hệ thống sẽ tạo " + z.seat_count + " vé (mỗi ghế một vé) ở trạng thái Còn trống để khách có thể mua.",
-      fields: [{ id: "price", label: "Giá vé (đồng)", type: "number", required: true, min: 0, hint: "Ví dụ: 1500000. Nhập 0 nếu vé miễn phí." }],
+      fields: [{ id: "price", label: "Giá vé (đồng)", type: "number", required: true, min: 0, step: 50000, hint: "Ví dụ: 1500000. Nhập 0 nếu vé miễn phí.",
+        chips: [].concat(
+          usedPrices.length ? [{ title: "Giống khu đã bán", items: usedPrices.map((p) => [p, money(p), "price-chip--used"]) }] : [],
+          [{ title: "Mức phổ biến", items: PRICE_PRESETS.map((p) => [p, p === 0 ? "Miễn phí" : money(p)]) }]) }],
       onSave: (d) => API.request("PUT", "/admin/pricing/" + ev.event_id + "/" + z.zone_id, d),
       onDelete: on ? () => {
         if (z.reserved + z.sold) { alert("Khu đã có " + (z.reserved + z.sold) + " vé được giữ hoặc đã bán nên không thể ngừng bán."); return false; }
