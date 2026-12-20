@@ -10,7 +10,7 @@ Bang dung (theo 01_create_table.sql):
     seat(seat_id, seat_row, seat_number, zone_id)       UNIQUE(zone_id, seat_row, seat_number)
     event(event_id, event_name, sale_start, start_time, end_time, venue_id)
     has_price(event_id, zone_id, price)
-    ticket(event_id, ticket_no, seat_id, ...)           FK seat_id ON DELETE RESTRICT
+    ticket(ticket_id, event_id, seat_id, ...)           FK seat_id ON DELETE RESTRICT
 """
 from datetime import datetime
 
@@ -325,6 +325,30 @@ def init(app, query_all, query_one, get_connection, admin_required, ApiError):
             "WHERE event_id = %s", (name, sale, start, end, venue_id, event_id))
         return jsonify(ok=True)
 
+    @app.delete("/api/admin/events/<int:event_id>")
+    @admin_required
+    def admin_event_delete(event_id):
+        must_exist("SELECT 1 FROM event WHERE event_id = %s", (event_id,), "Không tìm thấy sự kiện")
+        # ticket.event_id la ON DELETE RESTRICT: chi xoa duoc khi khong co ve nao dang giu / da ban
+        busy = query_one(
+            "SELECT COUNT(*) AS n FROM ticket WHERE event_id = %s AND ticket_status <> 'AVAILABLE'",
+            (event_id,))["n"]
+        if busy:
+            raise ApiError(f"Sự kiện đã có {busy} vé được giữ hoặc đã bán, không thể xoá")
+        conn = get_connection()
+        try:
+            conn.begin()
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM ticket WHERE event_id = %s", (event_id,))
+                cur.execute("DELETE FROM event WHERE event_id = %s", (event_id,))   # has_price xoa theo CASCADE
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+        return jsonify(ok=True)
+
     # ==================================================================
     # 6. GIA VE THEO KHU (HAS_PRICE) + SINH VE (TICKET)
     #    Dat gia cho 1 khu = ghi has_price + tao 1 ve AVAILABLE cho moi ghe cua khu.
@@ -349,7 +373,7 @@ def init(app, query_all, query_one, get_connection, admin_required, ApiError):
             SELECT z.zone_id, z.zone_name, z.capacity,
                    (SELECT COUNT(*) FROM seat s WHERE s.zone_id = z.zone_id) AS seat_count,
                    hp.price,
-                   COUNT(t.ticket_no)                       AS total,
+                   COUNT(t.ticket_id)                       AS total,
                    COALESCE(SUM(t.ticket_status = 'AVAILABLE'), 0) AS available,
                    COALESCE(SUM(t.ticket_status = 'RESERVED'), 0)  AS reserved,
                    COALESCE(SUM(t.ticket_status = 'SOLD'), 0)      AS sold
@@ -397,15 +421,12 @@ def init(app, query_all, query_one, get_connection, admin_required, ApiError):
                 # Sinh ve cho ghe chua co ve (ke ca ghe moi them sau nay)
                 cur.execute("SELECT seat_id FROM ticket WHERE event_id = %s", (event_id,))
                 has_ticket = {r["seat_id"] for r in cur.fetchall()}
-                cur.execute("SELECT COALESCE(MAX(ticket_no), 0) AS m FROM ticket WHERE event_id = %s FOR UPDATE",
-                            (event_id,))
-                next_no = cur.fetchone()["m"] + 1
                 new = [s["seat_id"] for s in seats if s["seat_id"] not in has_ticket]
                 if new:
                     cur.executemany(
-                        "INSERT INTO ticket (event_id, ticket_no, seat_id, ticket_status, ticket_price) "
-                        "VALUES (%s, %s, %s, 'AVAILABLE', %s)",
-                        [(event_id, next_no + i, sid, price) for i, sid in enumerate(new)])
+                        "INSERT INTO ticket (event_id, seat_id, ticket_status, ticket_price) "
+                        "VALUES (%s, %s, 'AVAILABLE', %s)",
+                        [(event_id, sid, price) for sid in new])
             conn.commit()
             return jsonify(ok=True, created_tickets=len(new))
         except Exception:
@@ -451,7 +472,7 @@ def init(app, query_all, query_one, get_connection, admin_required, ApiError):
             raise ApiError("Thiếu mã sự kiện")
         event_or_404(event_id)
         sql = """
-            SELECT t.ticket_no, z.zone_id, z.zone_name, s.seat_row, s.seat_number,
+            SELECT t.ticket_id AS ticket_no, z.zone_id, z.zone_name, s.seat_row, s.seat_number,
                    t.ticket_price, t.ticket_status, t.qrcode, t.checkin_at,
                    t.order_id, c.full_name, c.email
             FROM ticket t
@@ -507,11 +528,11 @@ def init(app, query_all, query_one, get_connection, admin_required, ApiError):
             raise ApiError("Không tìm thấy đơn hàng", 404)
         order["tickets"] = query_all(
             """
-            SELECT t.ticket_no, s.seat_row, s.seat_number, t.ticket_price, t.ticket_status,
+            SELECT t.ticket_id AS ticket_no, s.seat_row, s.seat_number, t.ticket_price, t.ticket_status,
                    CASE WHEN t.ticket_status = 'SOLD' THEN t.qrcode END AS qrcode,
                    t.checkin_at
             FROM ticket t JOIN seat s ON s.seat_id = t.seat_id
-            WHERE t.order_id = %s ORDER BY t.ticket_no
+            WHERE t.order_id = %s ORDER BY t.ticket_id
             """, (order_id,))
         return jsonify(order)
 

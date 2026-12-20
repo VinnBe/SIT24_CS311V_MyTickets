@@ -87,15 +87,14 @@ CREATE TABLE orders (
 );
 
 CREATE TABLE ticket (
+    ticket_id      INT AUTO_INCREMENT PRIMARY KEY,
     event_id       INT NOT NULL,
-    ticket_no      INT NOT NULL,
     seat_id        INT NOT NULL,
     order_id       INT NULL,
     ticket_status  ENUM('AVAILABLE','RESERVED','SOLD') NOT NULL DEFAULT 'AVAILABLE',
     ticket_price   DECIMAL(12,0) NOT NULL,
     qrcode         CHAR(36) NOT NULL DEFAULT (UUID()),
     checkin_at     DATETIME NULL,
-    PRIMARY KEY (event_id, ticket_no),
     CONSTRAINT uq_ticket_seat UNIQUE (event_id, seat_id),
     CONSTRAINT uq_ticket_qr   UNIQUE (qrcode),
     CONSTRAINT ck_ticket_price CHECK (ticket_price >= 0),

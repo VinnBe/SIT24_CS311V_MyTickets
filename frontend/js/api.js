@@ -115,7 +115,7 @@ function renderNav(me) {
   const nav = document.getElementById("nav");
   if (!nav) return;
   const links = [["index.html", "Sự kiện"]];
-  if (me.logged_in && me.role === "customer") links.push(["my-orders.html", "Vé của tôi"]);
+  if (me.logged_in && (me.role === "customer" || (me.role === "admin" && me.customer_id))) links.push(["my-orders.html", "Vé của tôi"]);
   if (me.logged_in && me.role === "admin") links.push(["admin.html", "Quản trị"]);
 
   const here = currentPage();
@@ -144,7 +144,13 @@ function renderNav(me) {
 async function initPage(role) {
   const me = await getMe();
   renderNav(me);
-  if (role && !(me.logged_in && me.role === role)) {
+  // Trang khach hang: admin co ho so khach (customer_id) cung duoc vao de mua ve
+  const allowed = me.logged_in && (me.role === role || (role === "customer" && me.role === "admin" && me.customer_id));
+  if (role && me.logged_in && !allowed) {   // da dang nhap nhung sai quyen: khong day sang login (se bi lap vo han)
+    location.replace(me.role === "admin" ? "admin.html" : "index.html");
+    return null;
+  }
+  if (role && !allowed) {
     location.href = "login.html?next=" + encodeURIComponent(currentPage() + location.search);
     return null;
   }

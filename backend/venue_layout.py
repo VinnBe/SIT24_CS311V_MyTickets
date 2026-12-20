@@ -307,13 +307,10 @@ def init(app, admin_required, ApiError, frontend_dir, query_one, query_all, get_
                             new = [r["seat_id"] for r in cur.fetchall()]
                             if not new:
                                 continue
-                            cur.execute("SELECT COALESCE(MAX(ticket_no), 0) AS m FROM ticket WHERE event_id = %s FOR UPDATE",
-                                        (hp["event_id"],))
-                            nxt = cur.fetchone()["m"] + 1
                             cur.executemany(
-                                "INSERT INTO ticket (event_id, ticket_no, seat_id, ticket_status, ticket_price) "
-                                "VALUES (%s, %s, %s, 'AVAILABLE', %s)",
-                                [(hp["event_id"], nxt + i, sid, hp["price"]) for i, sid in enumerate(new)])
+                                "INSERT INTO ticket (event_id, seat_id, ticket_status, ticket_price) "
+                                "VALUES (%s, %s, 'AVAILABLE', %s)",
+                                [(hp["event_id"], sid, hp["price"]) for sid in new])
                             row["tickets"] += len(new)
                     row["zone_id"] = None if dry_run and row["action"] == "created" else zid
                     report.append(row)

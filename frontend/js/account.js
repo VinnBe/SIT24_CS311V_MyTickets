@@ -29,7 +29,7 @@ const AccountShell = (() => {
     const root = document.getElementById("acctRoot");
     const me = await initPage();
     if (!me.logged_in) { location.replace("login.html?next=" + encodeURIComponent(currentPage())); return null; }
-    if (me.role !== "customer") {
+    if (me.role !== "customer" && !(me.role === "admin" && me.customer_id)) {
       root.innerHTML = '<div class="panel"><p>Trang này dành cho tài khoản khách hàng.</p><p><a href="index.html">Về trang chủ</a></p></div>';
       return null;
     }

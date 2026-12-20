@@ -85,16 +85,16 @@ BEGIN
   END IF;
 
   START TRANSACTION;
-  INSERT INTO ticket (event_id, ticket_no, seat_id, ticket_price)
+  INSERT INTO ticket (event_id, seat_id, ticket_price)
   SELECT e.event_id,
-         ROW_NUMBER() OVER (ORDER BY z.zone_id, s.seat_row, s.seat_number),
          s.seat_id,
          hp.price
   FROM event e
   JOIN zone z       ON z.venue_id = e.venue_id
   JOIN seat s       ON s.zone_id  = z.zone_id
   JOIN has_price hp ON hp.event_id = e.event_id AND hp.zone_id = z.zone_id
-  WHERE e.event_id = p_event_id;
+  WHERE e.event_id = p_event_id
+  ORDER BY z.zone_id, s.seat_row, s.seat_number;
   SELECT ROW_COUNT() AS tickets_issued;
   COMMIT;
 END$$
@@ -115,7 +115,7 @@ BEGIN
   DECLARE v_no1   INT DEFAULT NULL;
   DECLARE v_no2   INT DEFAULT NULL;
   DECLARE cur CURSOR FOR
-    SELECT t.ticket_no, t.ticket_price
+    SELECT t.ticket_id, t.ticket_price
     FROM ticket t JOIN seat s ON s.seat_id = t.seat_id
     WHERE t.event_id = p_event_id
       AND s.zone_id = p_zone_id
@@ -178,7 +178,7 @@ BEGIN
 
   UPDATE ticket
   SET ticket_status = 'RESERVED', order_id = p_order_id
-  WHERE event_id = p_event_id AND ticket_no IN (v_no1, v_no2);
+  WHERE ticket_id IN (v_no1, v_no2);
 
   COMMIT;
 END$$
@@ -222,11 +222,11 @@ BEGIN
   COMMIT;
 
   -- tra ve cac ve vua mua (kem ma QR) cho client
-  SELECT t.event_id, t.ticket_no, s.seat_row, s.seat_number,
+  SELECT t.event_id, t.ticket_id, s.seat_row, s.seat_number,
          t.ticket_price, t.qrcode
   FROM ticket t JOIN seat s ON s.seat_id = t.seat_id
   WHERE t.order_id = p_order_id
-  ORDER BY t.ticket_no;
+  ORDER BY t.ticket_id;
 END$$
 
 -- Huy order dang cho (khach tu huy hoac thanh toan loi): doi FAILED
@@ -301,7 +301,6 @@ END$$
 -- Soat ve tai cong: tra theo ma QR; chi ve SOLD, chua soat moi hop le
 CREATE PROCEDURE sp_checkin_ticket(IN p_qrcode CHAR(36))
 BEGIN
-  DECLARE v_event   INT;
   DECLARE v_no      INT;
   DECLARE v_status  VARCHAR(10);
   DECLARE v_checkin DATETIME;
@@ -313,11 +312,11 @@ BEGIN
 
   START TRANSACTION;
 
-  SELECT event_id, ticket_no, ticket_status, checkin_at
-    INTO v_event, v_no, v_status, v_checkin
+  SELECT ticket_id, ticket_status, checkin_at
+    INTO v_no, v_status, v_checkin
   FROM ticket WHERE qrcode = p_qrcode FOR UPDATE;
 
-  IF v_event IS NULL THEN
+  IF v_no IS NULL THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Ma QR khong ton tai';
   END IF;
   IF v_status <> 'SOLD' THEN
@@ -328,7 +327,7 @@ BEGIN
   END IF;
 
   UPDATE ticket SET checkin_at = NOW()
-  WHERE event_id = v_event AND ticket_no = v_no;
+  WHERE ticket_id = v_no;
   COMMIT;
 
   SELECT e.event_name, z.zone_name, s.seat_row, s.seat_number, t.checkin_at
@@ -336,7 +335,7 @@ BEGIN
   JOIN event e ON e.event_id = t.event_id
   JOIN seat s  ON s.seat_id  = t.seat_id
   JOIN zone z  ON z.zone_id  = s.zone_id
-  WHERE t.event_id = v_event AND t.ticket_no = v_no;
+  WHERE t.ticket_id = v_no;
 END$$
 
 -- Bao cao ban ve cua 1 event

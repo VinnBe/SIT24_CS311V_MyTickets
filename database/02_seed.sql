@@ -27,16 +27,16 @@ INSERT INTO has_price (event_id, zone_id, price) VALUES
     (2, 1, 2500000), (2, 2, 1500000), (2, 3,  800000);
 
 -- 6. TICKET: phat hanh san 1 ve cho moi ghe cua moi event
-INSERT INTO ticket (event_id, ticket_no, seat_id, ticket_price)
+INSERT INTO ticket (event_id, seat_id, ticket_price)
 SELECT e.event_id,
-       ROW_NUMBER() OVER (PARTITION BY e.event_id
-                          ORDER BY z.zone_id, s.seat_row, s.seat_number),
        s.seat_id,
        hp.price
 FROM event e
 JOIN zone z       ON z.venue_id = e.venue_id
 JOIN seat s       ON s.zone_id  = z.zone_id
-JOIN has_price hp ON hp.event_id = e.event_id AND hp.zone_id = z.zone_id;
+JOIN has_price hp ON hp.event_id = e.event_id AND hp.zone_id = z.zone_id
+ORDER BY e.event_id, z.zone_id, s.seat_row, s.seat_number;
+-- event 1 nhan ticket_id 1-23: VIP 1-5, Standard 6-13, Economy 14-23
 
 -- 7. USERS + CUSTOMER
 INSERT INTO users (username, password) VALUES
@@ -60,10 +60,10 @@ VALUES
 
 -- 9. GAN VE VAO ORDER (doi ca status va order_id trong CUNG 1 lenh)
 UPDATE ticket SET ticket_status = 'SOLD', order_id = 1
-WHERE event_id = 1 AND ticket_no IN (1, 2);
+WHERE ticket_id IN (1, 2);
 
 UPDATE ticket SET ticket_status = 'SOLD', order_id = 2
-WHERE event_id = 1 AND ticket_no = 6;
+WHERE ticket_id = 6;
 
 UPDATE ticket SET ticket_status = 'RESERVED', order_id = 3
-WHERE event_id = 1 AND ticket_no IN (14, 15);
+WHERE ticket_id IN (14, 15);

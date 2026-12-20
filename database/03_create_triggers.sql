@@ -85,11 +85,6 @@ FOR EACH ROW
 BEGIN
   DECLARE v_price DECIMAL(12,0) DEFAULT NULL;
 
-  IF NEW.ticket_no < 1 THEN
-    SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'ticket_no phai tu 1 tro len';
-  END IF;
-
   IF NEW.ticket_status <> 'AVAILABLE'
      OR NEW.order_id IS NOT NULL OR NEW.checkin_at IS NOT NULL THEN
     SIGNAL SQLSTATE '45000'
@@ -125,7 +120,7 @@ BEGIN
   DECLARE v_zone       INT;
   DECLARE v_cnt        INT;
 
-  IF NEW.event_id <> OLD.event_id OR NEW.ticket_no <> OLD.ticket_no
+  IF NEW.ticket_id <> OLD.ticket_id OR NEW.event_id <> OLD.event_id
      OR NEW.seat_id <> OLD.seat_id OR NEW.ticket_price <> OLD.ticket_price
      OR NEW.qrcode <> OLD.qrcode THEN
     SIGNAL SQLSTATE '45000'

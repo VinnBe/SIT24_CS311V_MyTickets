@@ -308,7 +308,7 @@
   }
 
   function accountMenuHtml(me) {
-    const items = me.role === "admin"
+    const items = me.role === "admin" && !me.customer_id
       ? ""
       : '<a class="acct__item" role="menuitem" href="my-orders.html">' + ICONS.ticket + "Vé đã mua</a>" +
         '<a class="acct__item" role="menuitem" href="memberships.html">' + ICONS.gem + "Thẻ thành viên</a>" +

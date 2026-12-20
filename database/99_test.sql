@@ -22,7 +22,9 @@ INSERT INTO has_price (event_id, zone_id, price) VALUES
 CALL sp_issue_tickets(3);   -- tickets_issued = 23
 CALL sp_issue_tickets(4);   -- tickets_issued = 23
 CALL sp_issue_tickets(5);   -- tickets_issued = 23
--- Moi event: ve 1-5 = VIP (A1-A5), 6-13 = Standard, 14-23 = Economy
+-- Moi event: ve thu 1-5 = VIP (A1-A5), 6-13 = Standard, 14-23 = Economy
+-- @e3 = ticket_id cua ve dau tien event 3; ve thu k cua event 3 = @e3 + k - 1
+SELECT MIN(ticket_id) INTO @e3 FROM ticket WHERE event_id = 3;
 
 -- ============ PHAN A: TRIGGER (T1-T9) - event 3 ============
 
@@ -31,7 +33,7 @@ INSERT INTO orders (ticket_quantity, ticket_amount, customer_id)
 VALUES (2, 4000000, 1);
 SET @o1 = LAST_INSERT_ID();
 UPDATE ticket SET ticket_status = 'RESERVED', order_id = @o1
-WHERE event_id = 3 AND ticket_no IN (1, 2);
+WHERE ticket_id IN (@e3, @e3 + 1);
 SELECT fn_zone_available(3, 1) AS vip_con_trong;
 -- Mong doi: thanh cong, VIP con 3
 
@@ -40,9 +42,9 @@ INSERT INTO orders (ticket_quantity, ticket_amount, customer_id)
 VALUES (1, 2000000, 2);
 SET @o2 = LAST_INSERT_ID();
 UPDATE ticket SET ticket_status = 'RESERVED', order_id = @o2
-WHERE event_id = 3 AND ticket_no = 3;
+WHERE ticket_id = @e3 + 2;
 UPDATE orders SET order_status = 'FAILED' WHERE order_id = @o2;
-SELECT ticket_status, order_id FROM ticket WHERE event_id = 3 AND ticket_no = 3;
+SELECT ticket_status, order_id FROM ticket WHERE ticket_id = @e3 + 2;
 SELECT fn_zone_available(3, 1) AS vip_con_trong;
 -- Mong doi: ve 3 la AVAILABLE, order_id NULL; VIP con 3
 
@@ -51,7 +53,7 @@ INSERT INTO orders (ticket_quantity, ticket_amount, customer_id)
 VALUES (1, 800000, 1);
 SET @o3 = LAST_INSERT_ID();
 UPDATE ticket SET ticket_status = 'RESERVED', order_id = @o3
-WHERE event_id = 3 AND ticket_no = 6;
+WHERE ticket_id = @e3 + 5;
 -- Mong doi: LOI 'Vuot gioi han 2 ve moi tai khoan moi su kien'
 UPDATE orders SET order_status = 'FAILED' WHERE order_id = @o3;   -- don dep
 
@@ -60,19 +62,19 @@ INSERT INTO orders (ticket_quantity, ticket_amount, customer_id)
 VALUES (1, 2000000, 2);
 SET @o4 = LAST_INSERT_ID();
 UPDATE ticket SET ticket_status = 'RESERVED', order_id = @o4
-WHERE event_id = 3 AND ticket_no = 1;
+WHERE ticket_id = @e3;
 -- Mong doi: LOI 'Chuyen trang thai ve khong hop le'
 UPDATE orders SET order_status = 'FAILED' WHERE order_id = @o4;   -- don dep
 
 -- T4b. Phat hanh ve thu 2 cho cung 1 ghe trong cung event
-INSERT INTO ticket (event_id, ticket_no, seat_id, ticket_price)
-VALUES (3, 99, 1, 2000000);
+INSERT INTO ticket (event_id, seat_id, ticket_price)
+VALUES (3, 1, 2000000);
 -- Mong doi: LOI Duplicate entry ... 'uq_ticket_seat'
 
 -- T5. An thanh toan order @o1 -> ve tu dong SOLD
 UPDATE orders SET order_status = 'PAID', method = 'CARD', pay_at = NOW()
 WHERE order_id = @o1;
-SELECT ticket_no, ticket_status FROM ticket WHERE order_id = @o1;
+SELECT ticket_id, ticket_status FROM ticket WHERE order_id = @o1;
 -- Mong doi: thanh cong, ve 1 va 2 la SOLD
 
 -- T6. Dua order da PAID ve PENDING
@@ -81,13 +83,13 @@ UPDATE orders SET order_status = 'PENDING' WHERE order_id = @o1;
 
 -- T7a. Soat ve 1 hai lan (lan 2 cong them 1 phut de gia tri that su khac)
 UPDATE ticket SET checkin_at = NOW()
-WHERE event_id = 3 AND ticket_no = 1;
+WHERE ticket_id = @e3;
 UPDATE ticket SET checkin_at = NOW() + INTERVAL 1 MINUTE
-WHERE event_id = 3 AND ticket_no = 1;
+WHERE ticket_id = @e3;
 -- Mong doi: lan 1 thanh cong, lan 2 LOI 'Ve da duoc soat, khong the soat lai'
 
 -- T7b. Soat ve chua ban (ve 4 dang AVAILABLE)
-UPDATE ticket SET checkin_at = NOW() WHERE event_id = 3 AND ticket_no = 4;
+UPDATE ticket SET checkin_at = NOW() WHERE ticket_id = @e3 + 3;
 -- Mong doi: LOI Check constraint 'ck_ticket_checkin' is violated
 
 -- T8a. Sua gia zone da phat hanh ve
@@ -96,11 +98,11 @@ UPDATE has_price SET price = 1 WHERE event_id = 3 AND zone_id = 1;
 
 -- T8b. Tra ve da SOLD ve AVAILABLE
 UPDATE ticket SET ticket_status = 'AVAILABLE', order_id = NULL
-WHERE event_id = 3 AND ticket_no = 2;
+WHERE ticket_id = @e3 + 1;
 -- Mong doi: LOI 'Chuyen trang thai ve khong hop le'
 
 -- T8c. Sua gia tren ve
-UPDATE ticket SET ticket_price = 1 WHERE event_id = 3 AND ticket_no = 5;
+UPDATE ticket SET ticket_price = 1 WHERE ticket_id = @e3 + 4;
 -- Mong doi: LOI 'Khong duoc sua thong tin dinh danh cua ve'
 
 -- T9. Cuong dat 2 ve Economy nhung chi giu 1 ve roi thanh toan
@@ -108,7 +110,7 @@ INSERT INTO orders (ticket_quantity, ticket_amount, customer_id)
 VALUES (2, 1000000, 3);
 SET @o9 = LAST_INSERT_ID();
 UPDATE ticket SET ticket_status = 'RESERVED', order_id = @o9
-WHERE event_id = 3 AND ticket_no = 14;
+WHERE ticket_id = @e3 + 13;
 UPDATE orders SET order_status = 'PAID', method = 'CARD', pay_at = NOW()
 WHERE order_id = @o9;
 -- Mong doi: LOI 'Order chua giu du so ve da dat'
@@ -142,7 +144,7 @@ SELECT COUNT(*) AS so_user_chi2 FROM users WHERE username = 'chi2';
 -- P3. Chi dat 2 ve VIP cua event 4
 CALL sp_place_order(4, 4, 1, 2, @oid);
 SELECT @oid AS order_id;
-SELECT t.ticket_no, s.seat_row, s.seat_number, t.ticket_status
+SELECT t.ticket_id, s.seat_row, s.seat_number, t.ticket_status
 FROM ticket t JOIN seat s ON s.seat_id = t.seat_id
 WHERE t.order_id = @oid;
 SELECT fn_zone_available(4, 1) AS vip_con_trong;
@@ -160,7 +162,7 @@ CALL sp_pay_order(@oid, 2, 'CARD');
 
 -- P6. Chi thanh toan order cua minh
 CALL sp_pay_order(@oid, 4, 'CARD');
-SELECT ticket_no, ticket_status FROM ticket WHERE order_id = @oid;
+SELECT ticket_id, ticket_status FROM ticket WHERE order_id = @oid;
 -- Mong doi: tra ve 2 ve kem ma QR; ca 2 ve la SOLD
 
 -- P7. Tong tien order
@@ -204,7 +206,7 @@ FROM v_customer_orders WHERE customer_id = 2 ORDER BY order_id;
 --           order FAILED co event_name/zone_name = NULL
 
 -- P13. Soat ve bang ma QR
-SELECT qrcode INTO @qr FROM ticket WHERE order_id = @oid ORDER BY ticket_no LIMIT 1;
+SELECT qrcode INTO @qr FROM ticket WHERE order_id = @oid ORDER BY ticket_id LIMIT 1;
 CALL sp_checkin_ticket(@qr);
 -- Mong doi: thanh cong, tra ve ten event, zone, ghe, gio soat
 CALL sp_checkin_ticket(@qr);

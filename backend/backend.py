@@ -14,6 +14,7 @@ Chay: python backend.py  ->  mo http://localhost:5000
 import hmac
 import logging
 import os
+import secrets
 import threading
 import time
 from datetime import date, datetime
@@ -238,10 +239,11 @@ def home():
 
 
 def login_required(f):
-    """Chi khach hang da dang nhap."""
+    """Khach hang da dang nhap. Admin cung duoc vao neu co ho so khach (customer_id) de mua ve."""
     @wraps(f)
     def wrapper(*args, **kwargs):
-        if session.get("role") != "customer":
+        role = session.get("role")
+        if role not in ("customer", "admin") or not session.get("customer_id"):
             raise ApiError("Ban can dang nhap", 401)
         return f(*args, **kwargs)
     return wrapper
@@ -269,6 +271,23 @@ def set_customer_session(customer_id, username, full_name):
                    username=username, full_name=full_name)
 
 
+def ensure_admin_customer():
+    """Admin doc tu .env nen khong co dong trong bang customer. Tao 1 ho so khach rieng
+    cho admin (lan dau) de admin cung mua duoc ve nhu khach. Mat khau trong DB la chuoi
+    ngau nhien khong ai dang nhap duoc; admin van dang nhap bang mat khau trong .env."""
+    row = query_one(
+        "SELECT c.customer_id FROM users u JOIN customer c ON c.user_id = u.user_id "
+        "WHERE u.username = %s", (ADMIN_USERNAME,))
+    if row:
+        return row["customer_id"]
+    _, out = call_proc("sp_register_customer", (
+        ADMIN_USERNAME, generate_password_hash(secrets.token_urlsafe(32)),
+        "Quan tri vien", "admin@mytickets.local", "0900000000",
+        0,
+    ))
+    return out[5]
+
+
 @app.post("/api/register")
 def register():
     d = body(Schema.REGISTER)
@@ -290,9 +309,15 @@ def login():
     if d["username"] == ADMIN_USERNAME:        # admin doc tu .env
         if ADMIN_PASSWORD and hmac.compare_digest(
                 d["password"].encode(), ADMIN_PASSWORD.encode()):
+            try:
+                customer_id = ensure_admin_customer()
+            except Exception:
+                app.logger.exception("Khong tao duoc ho so khach cho admin")
+                customer_id = None              # van dang nhap duoc, chi la khong mua ve duoc
             session.clear()
-            session.update(role="admin", username=d["username"])
-            return jsonify(role="admin", username=d["username"])
+            session.update(role="admin", username=d["username"],
+                           customer_id=customer_id, full_name="Quản trị viên")
+            return jsonify(role="admin", username=d["username"], customer_id=customer_id)
         raise ApiError("Sai ten dang nhap hoac mat khau", 401)
 
     row = query_one(
@@ -378,11 +403,11 @@ def order_detail(order_id, customer_id):
         raise ApiError("Order khong ton tai", 404)
     order["tickets"] = query_all(
         """
-        SELECT t.ticket_no, s.seat_row, s.seat_number, t.ticket_price, t.ticket_status,
+        SELECT t.ticket_id AS ticket_no, s.seat_row, s.seat_number, t.ticket_price, t.ticket_status,
                CASE WHEN t.ticket_status = 'SOLD' THEN t.qrcode END AS qrcode,
                t.checkin_at
         FROM ticket t JOIN seat s ON s.seat_id = t.seat_id
-        WHERE t.order_id = %s ORDER BY t.ticket_no
+        WHERE t.order_id = %s ORDER BY t.ticket_id
         """, (order_id,))
     return order
 
